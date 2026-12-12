@@ -1,0 +1,205 @@
+// Nivaran AI - Database Schema
+// PostgreSQL + Prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CITIZEN
+  OFFICER
+  ADMIN
+}
+
+enum Category {
+  DRAINAGE
+  GARBAGE
+  ROAD
+  STREETLIGHT
+  WATER
+  ENCROACHMENT
+  OTHER
+}
+
+enum Status {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  DISPUTED
+  CLOSED
+  ESCALATED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum DisputeStatus {
+  PENDING
+  REVIEWED
+  ESCALATED
+  RESOLVED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String   @unique
+  language  String   @default("en") // ISO language code: hi, or, te, ta, bn, en
+  role      Role     @default(CITIZEN)
+  wardId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ward          Ward?          @relation(fields: [wardId], references: [id])
+  reports       Report[]
+  statusUpdates StatusUpdate[]
+  disputes      Dispute[]
+  auditLogs     AuditLog[]
+
+  @@index([phone])
+  @@index([role])
+}
+
+model Incident {
+  id              String    @id @default(cuid())
+  title           String
+  category        Category
+  status          Status    @default(OPEN)
+  severity        Severity  @default(MEDIUM)
+  lat             Float
+  lng             Float
+  address         String
+  city            String
+  state           String    @default("Odisha")
+  wardId          String?
+  departmentId    String?
+  reportCount     Int       @default(1)
+  evidencePhotos  String[]  @default([])
+  resolutionPhotos String[] @default([])
+  resolvedAt      DateTime?
+  resolvedById    String?
+  closedAt        DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  ward          Ward?          @relation(fields: [wardId], references: [id])
+  department    Department?    @relation(fields: [departmentId], references: [id])
+  reports       Report[]
+  statusUpdates StatusUpdate[]
+  disputes      Dispute[]
+  auditLogs     AuditLog[]
+
+  @@index([category, status])
+  @@index([lat, lng])
+  @@index([city, status])
+  @@index([wardId])
+}
+
+model Report {
+  id             String   @id @default(cuid())
+  incidentId     String
+  userId         String
+  description    String
+  language       String   @default("en")
+  originalText   String
+  translatedText String?
+  photoUrls      String[] @default([])
+  lat            Float?
+  lng            Float?
+  createdAt      DateTime @default(now())
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([incidentId])
+  @@index([userId])
+}
+
+model Department {
+  id           String @id @default(cuid())
+  name         String
+  code         String @unique
+  contactEmail String?
+  contactPhone String?
+  city         String?
+  state        String?
+
+  incidents Incident[]
+  wards     Ward[]     @relation("WardDepartments")
+
+  @@index([code])
+}
+
+model Ward {
+  id    String @id @default(cuid())
+  name  String
+  city  String
+  state String
+
+  users       User[]
+  incidents   Incident[]
+  departments Department[] @relation("WardDepartments")
+
+  @@index([city])
+}
+
+model StatusUpdate {
+  id         String   @id @default(cuid())
+  incidentId String
+  actorId    String
+  actorRole  Role
+  fromStatus Status?
+  toStatus   Status
+  note       String?
+  photoUrls  String[] @default([])
+  createdAt  DateTime @default(now())
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actor    User     @relation(fields: [actorId], references: [id])
+
+  @@index([incidentId])
+}
+
+model Dispute {
+  id           String        @id @default(cuid())
+  incidentId   String
+  reportedById String
+  reason       String
+  evidence     String[]      @default([])
+  status       DisputeStatus @default(PENDING)
+  reviewNote   String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  incident    Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  reportedBy  User     @relation(fields: [reportedById], references: [id])
+
+  @@index([incidentId])
+  @@index([status])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  incidentId String?
+  action     String   // e.g. REPORT_SUBMITTED, STATUS_UPDATED, DISPUTE_FILED, INCIDENT_MERGED
+  actorId    String?
+  actorRole  Role?
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  incident Incident? @relation(fields: [incidentId], references: [id])
+  actor    User?     @relation(fields: [actorId], references: [id])
+
+  @@index([incidentId])
+  @@index([action])
+  @@index([createdAt])
+}
