@@ -1,4 +1,5 @@
-import type { Category, Severity } from '@prisma/client'
+// All type imports — no Prisma runtime values needed here
+import type { Severity } from '@prisma/client'
 
 // Clustering radius in meters
 export const CLUSTERING_RADIUS_METERS = 500
@@ -9,8 +10,18 @@ export const INCIDENT_MERGE_WINDOW_DAYS = 30
 // Number of citizen verifications needed to auto-close a resolved incident
 export const VERIFICATIONS_TO_CLOSE = 3
 
+// Hours before an unacknowledged high-severity incident is auto-escalated
+export const ESCALATION_THRESHOLD_HOURS = 48
+
+// Minimum reports before escalation kicks in
+export const ESCALATION_MIN_REPORTS = 5
+
+// Number of times same location can recur before flagged as chronic
+export const CHRONIC_FAILURE_THRESHOLD = 3
+export const CHRONIC_FAILURE_WINDOW_DAYS = 60
+
 // Category display labels
-export const CATEGORY_LABELS: Record<Category, string> = {
+export const CATEGORY_LABELS: Record<string, string> = {
   DRAINAGE: 'Drainage / Waterlogging',
   GARBAGE: 'Garbage / Sanitation',
   ROAD: 'Road Damage / Potholes',
@@ -21,7 +32,7 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 }
 
 // Category icons (Lucide icon names)
-export const CATEGORY_ICONS: Record<Category, string> = {
+export const CATEGORY_ICONS: Record<string, string> = {
   DRAINAGE: 'Waves',
   GARBAGE: 'Trash2',
   ROAD: 'Construction',
@@ -32,7 +43,7 @@ export const CATEGORY_ICONS: Record<Category, string> = {
 }
 
 // Category to department code mapping
-export const CATEGORY_TO_DEPARTMENT: Record<Category, string> = {
+export const CATEGORY_TO_DEPARTMENT: Record<string, string> = {
   DRAINAGE: 'MUNICIPAL_DRAINAGE',
   GARBAGE: 'MUNICIPAL_SANITATION',
   ROAD: 'PWD_ROADS',
@@ -54,14 +65,14 @@ export const DEPARTMENT_NAMES: Record<string, string> = {
 }
 
 // Severity labels and colors
-export const SEVERITY_LABELS: Record<Severity, string> = {
+export const SEVERITY_LABELS: Record<string, string> = {
   LOW: 'Low',
   MEDIUM: 'Medium',
   HIGH: 'High',
   CRITICAL: 'Critical',
 }
 
-export const SEVERITY_COLORS: Record<Severity, string> = {
+export const SEVERITY_COLORS: Record<string, string> = {
   LOW: 'bg-green-100 text-green-800',
   MEDIUM: 'bg-yellow-100 text-yellow-800',
   HIGH: 'bg-orange-100 text-orange-800',
@@ -94,7 +105,7 @@ export const SUPPORTED_LANGUAGES = [
 ]
 
 // Severity escalation based on report count
-export function getSeverityFromReportCount(count: number, baseSeverity: Severity): Severity {
+export function getSeverityFromReportCount(count: number, baseSeverity: string): string {
   if (count >= 20) return 'CRITICAL'
   if (count >= 10) return baseSeverity === 'LOW' ? 'MEDIUM' : 'HIGH'
   if (count >= 5) return baseSeverity === 'LOW' ? 'LOW' : baseSeverity
