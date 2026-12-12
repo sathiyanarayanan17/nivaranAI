@@ -4,22 +4,13 @@ import { useState, useCallback, useRef } from 'react'
 import { useDropzone } from 'react-dropzone'
 import toast from 'react-hot-toast'
 import {
-  Mic,
-  MicOff,
-  Camera,
-  Upload,
-  MapPin,
-  Send,
-  Loader2,
-  CheckCircle,
-  X,
-  ArrowLeft,
+  Mic, MicOff, Camera, Upload, MapPin, Send,
+  Loader2, CheckCircle, X, ArrowLeft, Globe,
 } from 'lucide-react'
 import Link from 'next/link'
-import { SUPPORTED_LANGUAGES, CATEGORY_LABELS } from '@/lib/constants'
-import Image from 'next/image'
+import { SUPPORTED_LANGUAGES } from '@/lib/constants'
 
-type Step = 'input' | 'confirm' | 'submitted'
+type Step = 'input' | 'submitted'
 
 interface SubmitResult {
   success: boolean
@@ -31,6 +22,7 @@ interface SubmitResult {
     severity: string
     confidence: number
     nearbyFound: number
+    conflictDetected?: boolean
   }
 }
 
@@ -49,12 +41,10 @@ export default function ReportPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
 
-  // Dropzone for photos
-  const onDrop = useCallback((acceptedFiles: File[]) => {
-    const newFiles = [...photos, ...acceptedFiles].slice(0, 5)
-    setPhotos(newFiles)
-    const previews = newFiles.map((f) => URL.createObjectURL(f))
-    setPhotoUrls(previews)
+  const onDrop = useCallback((accepted: File[]) => {
+    const merged = [...photos, ...accepted].slice(0, 5)
+    setPhotos(merged)
+    setPhotoUrls(merged.map((f) => URL.createObjectURL(f)))
   }, [photos])
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -63,19 +53,14 @@ export default function ReportPage() {
     maxFiles: 5,
   })
 
-  // Get GPS location
   const getLocation = () => {
     setIsLocating(true)
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords
         setLocation({ lat: latitude, lng: longitude })
-
-        // Reverse geocode using Nominatim (OpenStreetMap)
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`
-          )
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`)
           const data = await res.json()
           setAddress(data.display_name ?? `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`)
         } catch {
@@ -84,76 +69,44 @@ export default function ReportPage() {
         setIsLocating(false)
         toast.success('Location captured')
       },
-      (error) => {
-        setIsLocating(false)
-        toast.error('Could not get location. Please enable GPS.')
-      }
+      () => { setIsLocating(false); toast.error('Enable GPS to capture location') }
     )
   }
 
-  // Voice recording
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mediaRecorder = new MediaRecorder(stream)
-      mediaRecorderRef.current = mediaRecorder
+      const recorder = new MediaRecorder(stream)
+      mediaRecorderRef.current = recorder
       audioChunksRef.current = []
-
-      mediaRecorder.ondataavailable = (e) => {
-        audioChunksRef.current.push(e.data)
-      }
-
-      mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' })
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          const base64 = (reader.result as string).split(',')[1]
-          // Store for submission — for now show placeholder
-          setText('[Voice recording captured — will be transcribed on submit]')
-          toast.success('Voice recorded successfully')
-        }
-        reader.readAsDataURL(audioBlob)
+      recorder.ondataavailable = (e) => audioChunksRef.current.push(e.data)
+      recorder.onstop = () => {
+        setText('[Voice recording captured — will be transcribed on submit]')
         stream.getTracks().forEach((t) => t.stop())
+        toast.success('Voice recorded')
       }
-
-      mediaRecorder.start()
+      recorder.start()
       setIsRecording(true)
-      toast('Recording... tap again to stop', { icon: '🎤' })
     } catch {
       toast.error('Microphone access denied')
     }
   }
 
-  const stopRecording = () => {
-    mediaRecorderRef.current?.stop()
-    setIsRecording(false)
-  }
+  const stopRecording = () => { mediaRecorderRef.current?.stop(); setIsRecording(false) }
 
-  // Upload photos and submit
   const handleSubmit = async () => {
-    if (!text.trim()) {
-      toast.error('Please describe the problem')
-      return
-    }
-    if (!location) {
-      toast.error('Please capture your location first')
-      return
-    }
-
+    if (!text.trim()) { toast.error('Please describe the problem'); return }
+    if (!location)    { toast.error('Please capture your location'); return }
     setIsSubmitting(true)
-
     try {
-      // Upload photos first
       let uploadedUrls: string[] = []
       if (photos.length > 0) {
-        const formData = new FormData()
-        photos.forEach((p) => formData.append('files', p))
-        const uploadRes = await fetch('/api/upload', { method: 'POST', body: formData })
-        const uploadData = await uploadRes.json()
-        uploadedUrls = uploadData.urls ?? []
+        const fd = new FormData()
+        photos.forEach((p) => fd.append('files', p))
+        const up = await fetch('/api/upload', { method: 'POST', body: fd })
+        const upData = await up.json()
+        uploadedUrls = upData.urls ?? []
       }
-
-      // Submit report
       const res = await fetch('/api/reports/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -161,85 +114,71 @@ export default function ReportPage() {
           text: text.trim(),
           language: language === 'auto' ? undefined : language,
           imageUrls: uploadedUrls,
-          lat: location.lat,
-          lng: location.lng,
-          address,
-          city: 'Bhubaneswar', // In production: extract from reverse geocode
-          state: 'Odisha',
-          userId: 'demo-user-1', // In production: from auth session
+          lat: location.lat, lng: location.lng,
+          address, city: 'Bhubaneswar', state: 'Odisha',
+          userId: 'demo-user-1',
         }),
       })
-
       const data = await res.json()
-
       if (!res.ok) throw new Error(data.error ?? 'Submission failed')
-
       setResult(data)
       setStep('submitted')
-      toast.success(
-        data.action === 'MERGED'
-          ? `Added to existing incident (${data.aiResult.nearbyFound} nearby reports found)`
-          : 'New incident created successfully'
-      )
-    } catch (error) {
-      toast.error((error as Error).message)
+      toast.success(data.action === 'MERGED' ? 'Added to community incident!' : 'New incident created!')
+    } catch (err) {
+      toast.error((err as Error).message)
     } finally {
       setIsSubmitting(false)
     }
   }
 
   if (step === 'submitted' && result) {
+    const severityColor: Record<string, string> = {
+      CRITICAL: 'text-red-400', HIGH: 'text-orange-400',
+      MEDIUM: 'text-yellow-400', LOW: 'text-green-400',
+    }
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full">
-          <div className="card text-center">
-            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle className="w-8 h-8 text-green-600" />
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md w-full animate-slide-up">
+          <div className="card-glow text-center">
+            <div className="w-20 h-20 rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center mx-auto mb-6">
+              <CheckCircle className="w-10 h-10 text-green-400" />
             </div>
-
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">
-              {result.action === 'MERGED' ? 'Added to Community Incident' : 'New Incident Created'}
+            <h2 className="font-display text-2xl font-black text-white mb-2">
+              {result.action === 'MERGED' ? 'Added to Community Incident' : 'Incident Created'}
             </h2>
-
-            <p className="text-gray-600 mb-6">
+            <p className="text-white/50 text-sm font-body mb-8 leading-relaxed">
               {result.action === 'MERGED'
-                ? `Your report was merged with ${result.aiResult.nearbyFound} nearby reports. The community issue is now stronger and harder to ignore.`
-                : 'Your complaint has been recorded and routed to the responsible department.'}
+                ? `Merged with ${result.aiResult.nearbyFound} nearby reports. The community issue is stronger now.`
+                : 'Your complaint has been routed to the responsible department.'}
             </p>
 
-            <div className="bg-gray-50 rounded-xl p-4 mb-6 text-left space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Incident ID</span>
-                <span className="font-mono font-medium text-gray-900 text-xs">
-                  {result.incidentId.slice(-8).toUpperCase()}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Category</span>
-                <span className="font-medium text-gray-900">{result.aiResult.category}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Severity</span>
-                <span className="font-medium text-gray-900">{result.aiResult.severity}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Language Detected</span>
-                <span className="font-medium text-gray-900">
-                  {SUPPORTED_LANGUAGES.find((l) => l.code === result.aiResult.detectedLanguage)?.name ??
-                    result.aiResult.detectedLanguage}
-                </span>
-              </div>
+            <div className="bg-white/5 rounded-2xl p-4 mb-8 text-left space-y-3 border border-white/8">
+              {[
+                { label: 'Reference', value: result.incidentId.slice(-8).toUpperCase(), mono: true },
+                { label: 'Category',  value: result.aiResult.category },
+                { label: 'Severity',  value: result.aiResult.severity, colorClass: severityColor[result.aiResult.severity] },
+                { label: 'Language',  value: SUPPORTED_LANGUAGES.find(l => l.code === result.aiResult.detectedLanguage)?.name ?? result.aiResult.detectedLanguage },
+                { label: 'AI Confidence', value: `${Math.round(result.aiResult.confidence * 100)}%` },
+              ].map(({ label, value, mono, colorClass }) => (
+                <div key={label} className="flex justify-between items-center text-sm">
+                  <span className="text-white/40 font-body">{label}</span>
+                  <span className={`font-semibold ${colorClass ?? 'text-white'} ${mono ? 'font-mono text-xs' : ''}`}>{value}</span>
+                </div>
+              ))}
+              {result.aiResult.conflictDetected && (
+                <div className="pt-2 border-t border-white/8 flex items-center gap-2 text-xs text-orange-300">
+                  <span>⚠</span>
+                  <span>Joint department incident flagged</span>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-3">
-              <Link
-                href={`/incidents/${result.incidentId}`}
-                className="flex-1 btn-primary text-center text-sm"
-              >
-                Track This Incident
+              <Link href={`/incidents/${result.incidentId}`} className="flex-1 btn-primary text-sm py-3 justify-center">
+                Track Incident
               </Link>
-              <Link href="/" className="flex-1 btn-secondary text-center text-sm">
-                Back to Home
+              <Link href="/" className="flex-1 btn-secondary text-sm py-3 justify-center">
+                Home
               </Link>
             </div>
           </div>
@@ -249,120 +188,92 @@ export default function ReportPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen font-body">
       {/* Header */}
-      <div className="bg-white border-b border-gray-100">
+      <div className="glass-nav">
         <div className="max-w-2xl mx-auto px-4 h-16 flex items-center gap-4">
-          <Link href="/" className="text-gray-500 hover:text-gray-900 transition-colors">
+          <Link href="/" className="text-white/40 hover:text-white transition-colors">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>
-            <h1 className="font-bold text-gray-900">Report a Problem</h1>
-            <p className="text-xs text-gray-500">Describe the civic issue in your area</p>
+            <h1 className="font-display font-bold text-white">Report a Problem</h1>
+            <p className="text-xs text-white/35 font-body">Describe the civic issue in your area</p>
           </div>
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
-        {/* Language selector */}
+      <div className="max-w-2xl mx-auto px-4 pt-24 pb-12 space-y-5">
+
+        {/* Language */}
         <div className="card">
-          <label className="label">Language / भाषा / ଭାଷା</label>
-          <select
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="input"
-          >
+          <label className="label">
+            <Globe className="w-3 h-3 inline mr-1" />
+            Language
+          </label>
+          <select value={language} onChange={(e) => setLanguage(e.target.value)} className="input">
             <option value="auto">Auto-detect</option>
-            {SUPPORTED_LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.name} ({lang.script})
-              </option>
+            {SUPPORTED_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>{l.name} ({l.script})</option>
             ))}
           </select>
         </div>
 
-        {/* Voice or Text input */}
+        {/* Voice / Text */}
         <div className="card">
-          <label className="label">Describe the Problem</label>
-
-          <div className="flex gap-2 mb-3">
-            <button
-              onClick={isRecording ? stopRecording : startRecording}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                isRecording
-                  ? 'bg-red-100 text-red-700 border border-red-200 animate-pulse'
-                  : 'bg-primary-50 text-primary-700 border border-primary-200 hover:bg-primary-100'
-              }`}
-            >
-              {isRecording ? (
-                <>
-                  <MicOff className="w-4 h-4" />
-                  Stop Recording
-                </>
-              ) : (
-                <>
-                  <Mic className="w-4 h-4" />
-                  Voice Input
-                </>
-              )}
-            </button>
-          </div>
-
+          <label className="label">
+            <Mic className="w-3 h-3 inline mr-1" />
+            Describe the Problem
+          </label>
+          <button
+            onClick={isRecording ? stopRecording : startRecording}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold mb-4 transition-all ${
+              isRecording
+                ? 'bg-red-500/20 text-red-300 border border-red-500/30 animate-pulse'
+                : 'bg-brand-500/15 text-brand-300 border border-brand-500/25 hover:bg-brand-500/25'
+            }`}
+          >
+            {isRecording ? <><MicOff className="w-4 h-4" /> Stop Recording</> : <><Mic className="w-4 h-4" /> Voice Input</>}
+          </button>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Describe the issue... e.g. 'नाली बंद है और पानी भर गया है' or 'The drain near the bus stand is blocked and causing flooding'"
+            placeholder={'Describe the issue...\ne.g. "नाली बंद है और पानी भर गया है" or "The drain near the bus stand is completely blocked"'}
             rows={4}
-            className="input resize-none"
+            className="input resize-none font-body"
           />
-
-          <p className="text-xs text-gray-400 mt-2">
-            Write in any Indian language or English. AI will translate automatically.
-          </p>
+          <p className="text-xs text-white/25 mt-2 font-body">Write in any Indian language or English. AI translates automatically.</p>
         </div>
 
-        {/* Photo upload */}
+        {/* Photos */}
         <div className="card">
           <label className="label">
-            <Camera className="w-4 h-4 inline mr-1" />
-            Photos (optional, up to 5)
+            <Camera className="w-3 h-3 inline mr-1" />
+            Photos (optional, max 5)
           </label>
-
           <div
             {...getRootProps()}
-            className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
-              isDragActive
-                ? 'border-primary-400 bg-primary-50'
-                : 'border-gray-200 hover:border-primary-300 hover:bg-gray-50'
+            className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
+              isDragActive ? 'border-brand-500/60 bg-brand-500/10' : 'border-white/10 hover:border-brand-500/30 hover:bg-white/3'
             }`}
           >
             <input {...getInputProps()} />
-            <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
-            <p className="text-sm text-gray-600">
-              {isDragActive ? 'Drop photos here' : 'Tap to upload or drag photos'}
-            </p>
-            <p className="text-xs text-gray-400 mt-1">JPG, PNG up to 5MB each</p>
+            <Upload className="w-8 h-8 text-white/20 mx-auto mb-2" />
+            <p className="text-sm text-white/40 font-body">Tap to upload or drag photos here</p>
+            <p className="text-xs text-white/20 mt-1">JPG, PNG up to 5MB each</p>
           </div>
-
           {photoUrls.length > 0 && (
-            <div className="flex gap-2 mt-3 flex-wrap">
+            <div className="flex gap-2 mt-4 flex-wrap">
               {photoUrls.map((url, i) => (
                 <div key={i} className="relative">
-                  <img
-                    src={url}
-                    alt={`Photo ${i + 1}`}
-                    className="w-20 h-20 object-cover rounded-lg border border-gray-200"
-                  />
+                  <img src={url} alt="" className="w-20 h-20 object-cover rounded-xl border border-white/10" />
                   <button
                     onClick={() => {
-                      const newPhotos = photos.filter((_, idx) => idx !== i)
-                      const newUrls = photoUrls.filter((_, idx) => idx !== i)
-                      setPhotos(newPhotos)
-                      setPhotoUrls(newUrls)
+                      const p = photos.filter((_, idx) => idx !== i)
+                      setPhotos(p); setPhotoUrls(p.map((f) => URL.createObjectURL(f)))
                     }}
-                    className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center"
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3 text-white" />
                   </button>
                 </div>
               ))}
@@ -373,63 +284,40 @@ export default function ReportPage() {
         {/* Location */}
         <div className="card">
           <label className="label">
-            <MapPin className="w-4 h-4 inline mr-1" />
+            <MapPin className="w-3 h-3 inline mr-1" />
             Location
           </label>
-
           <button
             onClick={getLocation}
             disabled={isLocating}
-            className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed text-sm font-medium transition-all ${
+            className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl border-2 border-dashed text-sm font-semibold transition-all ${
               location
-                ? 'border-green-300 bg-green-50 text-green-700'
-                : 'border-gray-200 hover:border-primary-300 text-gray-600 hover:text-primary-700'
+                ? 'border-green-500/30 bg-green-500/10 text-green-300'
+                : 'border-white/10 hover:border-brand-500/30 text-white/40 hover:text-brand-300'
             }`}
           >
             {isLocating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Getting location...
-              </>
+              <><Loader2 className="w-4 h-4 animate-spin" /> Getting location...</>
             ) : location ? (
-              <>
-                <CheckCircle className="w-4 h-4" />
-                Location captured
-              </>
+              <><CheckCircle className="w-4 h-4" /> Location captured</>
             ) : (
-              <>
-                <MapPin className="w-4 h-4" />
-                Tap to capture GPS location
-              </>
+              <><MapPin className="w-4 h-4" /> Tap to capture GPS location</>
             )}
           </button>
-
-          {address && (
-            <p className="text-xs text-gray-500 mt-2 leading-relaxed">{address}</p>
-          )}
+          {address && <p className="text-xs text-white/30 mt-2 font-body leading-relaxed">{address}</p>}
         </div>
 
         {/* Submit */}
         <button
           onClick={handleSubmit}
           disabled={isSubmitting || !text.trim() || !location}
-          className="w-full btn-primary flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full btn-primary py-4 text-base font-display font-bold disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none"
         >
-          {isSubmitting ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              Processing with AI...
-            </>
-          ) : (
-            <>
-              <Send className="w-5 h-5" />
-              Submit Report
-            </>
-          )}
+          {isSubmitting ? <><Loader2 className="w-5 h-5 animate-spin" /> Processing with AI...</> : <><Send className="w-5 h-5" /> Submit Report</>}
         </button>
 
-        <p className="text-center text-xs text-gray-400 pb-8">
-          Your data is protected. Phone number and location are only used to route your complaint.
+        <p className="text-center text-xs text-white/20 font-body pb-4">
+          Your data is protected. Location is only used to route your complaint.
         </p>
       </div>
     </div>
