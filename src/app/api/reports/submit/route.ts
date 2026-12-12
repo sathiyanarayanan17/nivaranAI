@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { processNewReport } from '@/lib/ai'
 import { notifyOfficer } from '@/lib/notifications'
-import { recalculateSeverity } from '@/lib/ai/clustering'
+import { recalculateSeverity, detectChronicFailure } from '@/lib/ai/clustering'
+import { detectDepartmentConflict } from '@/lib/ai/conflict'
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,6 +45,24 @@ export async function POST(request: NextRequest) {
           name: processed.classification.department.replace(/_/g, ' '),
         },
       })
+    }
+
+    // Cross-department conflict detection
+    const conflict = detectDepartmentConflict(processed.classification, processed.translatedText)
+
+    let secondaryDept = null
+    if (conflict.hasConflict && conflict.secondaryDepartment) {
+      secondaryDept = await prisma.department.findUnique({
+        where: { code: conflict.secondaryDepartment },
+      })
+      if (!secondaryDept) {
+        secondaryDept = await prisma.department.create({
+          data: {
+            code: conflict.secondaryDepartment,
+            name: conflict.secondaryDepartment.replace(/_/g, ' '),
+          },
+        })
+      }
     }
 
     let incidentId: string
@@ -126,6 +145,9 @@ export async function POST(request: NextRequest) {
           city: city ?? 'Unknown',
           state: state ?? 'Unknown',
           departmentId: department!.id,
+          secondaryDepartmentId: secondaryDept?.id ?? null,
+          isJointIncident: conflict.jointIncidentRequired,
+          aiConfidence: processed.classification.confidence,
           evidencePhotos: imageUrls ?? [],
           reportCount: 1,
         },
@@ -155,9 +177,41 @@ export async function POST(request: NextRequest) {
             classification: processed.classification,
             language: processed.detectedLanguage,
             aiConfidence: processed.classification.confidence,
+            conflictDetected: conflict.hasConflict,
+            conflictReason: conflict.conflictReason,
+            isJointIncident: conflict.jointIncidentRequired,
           },
         },
       })
+
+      // Log conflict if detected
+      if (conflict.hasConflict) {
+        await prisma.auditLog.create({
+          data: {
+            incidentId: incident.id,
+            action: 'JOINT_INCIDENT_FLAGGED',
+            metadata: {
+              primaryDepartment: conflict.primaryDepartment,
+              secondaryDepartment: conflict.secondaryDepartment,
+              reason: conflict.conflictReason,
+            },
+          },
+        })
+      }
+
+      // Check for chronic failure
+      const isChronic = await detectChronicFailure(
+        parseFloat(lat), parseFloat(lng),
+        processed.classification.category,
+        incident.id
+      )
+
+      if (isChronic) {
+        await prisma.incident.update({
+          where: { id: incident.id },
+          data: { isChronic: true },
+        })
+      }
 
       if (department?.contactEmail) {
         await notifyOfficer(department.contactEmail, {
@@ -189,6 +243,9 @@ export async function POST(request: NextRequest) {
         severity: processed.classification.severity,
         confidence: processed.classification.confidence,
         nearbyFound: processed.nearbyIncidents.length,
+        conflictDetected: conflict.hasConflict,
+        isJointIncident: conflict.jointIncidentRequired,
+        conflictReason: conflict.conflictReason,
       },
     })
   } catch (error) {

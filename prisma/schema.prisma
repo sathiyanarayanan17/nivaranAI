@@ -80,9 +80,13 @@ model Incident {
   address         String
   city            String
   state           String    @default("Odisha")
-  wardId          String?
-  departmentId    String?
-  reportCount     Int       @default(1)
+  wardId                String?
+  departmentId          String?
+  secondaryDepartmentId String?   // set when two departments share ownership
+  isJointIncident       Boolean   @default(false)
+  isChronic             Boolean   @default(false)
+  aiConfidence          Float?    // classification confidence 0–1
+  reportCount           Int       @default(1)
   evidencePhotos  String[]  @default([])
   resolutionPhotos String[] @default([])
   resolvedAt      DateTime?

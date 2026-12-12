@@ -217,6 +217,77 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* Feature shortcuts */}
+        <div className="grid md:grid-cols-3 gap-4">
+          <Link href="/predictions"
+            className="card hover:shadow-md transition-all group border border-purple-100 bg-purple-50 cursor-pointer">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform text-2xl">
+                🔮
+              </div>
+              <div>
+                <div className="font-semibold text-purple-900">Predictive Forecast</div>
+                <div className="text-xs text-purple-600 mt-0.5">AI hotspot predictions · next 30 days</div>
+              </div>
+            </div>
+          </Link>
+
+          <Link href="/scorecard"
+            className="card hover:shadow-md transition-all group border border-yellow-100 bg-yellow-50 cursor-pointer">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-yellow-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform text-2xl">
+                🏆
+              </div>
+              <div>
+                <div className="font-semibold text-yellow-900">Accountability Scorecard</div>
+                <div className="text-xs text-yellow-600 mt-0.5">Department SLA rankings · public</div>
+              </div>
+            </div>
+          </Link>
+
+          <Link href="/api/agent/escalate" target="_blank"
+            className="card hover:shadow-md transition-all group border border-red-100 bg-red-50 cursor-pointer">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-red-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform text-2xl">
+                ⚡
+              </div>
+              <div>
+                <div className="font-semibold text-red-900">Run Escalation Agent</div>
+                <div className="text-xs text-red-600 mt-0.5">Trigger AI auto-escalation now</div>
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {/* New feature links */}
+        <div className="grid md:grid-cols-2 gap-4">
+          <Link href="/predictions"
+            className="card hover:shadow-md transition-all group border border-purple-100 bg-purple-50">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span className="text-2xl">🔮</span>
+              </div>
+              <div>
+                <div className="font-semibold text-purple-900">Predictive Forecast</div>
+                <div className="text-sm text-purple-600">AI hotspot predictions for next 30 days</div>
+              </div>
+            </div>
+          </Link>
+
+          <Link href="/scorecard"
+            className="card hover:shadow-md transition-all group border border-yellow-100 bg-yellow-50">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-yellow-100 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                <span className="text-2xl">🏆</span>
+              </div>
+              <div>
+                <div className="font-semibold text-yellow-900">Accountability Scorecard</div>
+                <div className="text-sm text-yellow-600">Department SLA rankings — public</div>
+              </div>
+            </div>
+          </Link>
+        </div>
       </div>
     </div>
   )
